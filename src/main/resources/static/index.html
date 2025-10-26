@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Login SOAP desde HTML</title>
+  </head>
+  <body>
+    <h2>Login SOAP</h2>
+
+    <label>Usuario:</label>
+    <input type="text" id="username" value="angel" /><br />
+    <label>Contraseña:</label>
+    <input type="password" id="password" value="123456" /><br />
+    <button onclick="login()">Iniciar sesión</button>
+
+    <p id="resultado"></p>
+
+    <script>
+      async function login() {
+        const username = document.getElementById("username").value;
+        const password = document.getElementById("password").value;
+
+        const soapRequest = `
+          <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:auth="http://kirbook.com/auth">
+             <soapenv:Header/>
+             <soapenv:Body>
+                <auth:LoginRequest>
+                   <auth:username>${username}</auth:username>
+                   <auth:password>${password}</auth:password>
+                </auth:LoginRequest>
+             </soapenv:Body>
+          </soapenv:Envelope>
+        `;
+
+        try {
+          const response = await fetch("http://localhost:8081/ws", {
+            method: "POST",
+            headers: { "Content-Type": "text/xml;charset=UTF-8" },
+            body: soapRequest,
+          });
+
+          const text = await response.text();
+          const parser = new DOMParser();
+          const xml = parser.parseFromString(text, "application/xml");
+
+          const success =
+            xml.getElementsByTagName("ns2:success")[0]?.textContent === "true";
+          const message =
+            xml.getElementsByTagName("ns2:message")[0]?.textContent;
+          const token =
+            xml.getElementsByTagName("ns2:token")[0]?.textContent || "";
+
+          if (!success) {
+            document.getElementById("resultado").innerText = "❌ " + message;
+            return;
+          }
+
+          // Guardar token en localStorage
+          localStorage.setItem("token", token);
+
+          // ✅ Segunda petición: validar token y obtener datos
+          await obtenerDatosUsuario(token);
+        } catch (e) {
+          document.getElementById("resultado").innerText =
+            "❌ Error al conectar: " + e.message;
+        }
+      }
+
+      async function obtenerDatosUsuario(token) {
+        const validateRequest = `
+          <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:auth="http://kirbook.com/auth">
+             <soapenv:Header/>
+             <soapenv:Body>
+                <auth:ValidateTokenRequest>
+                   <auth:token>${token}</auth:token>
+                </auth:ValidateTokenRequest>
+             </soapenv:Body>
+          </soapenv:Envelope>
+        `;
+
+        const response = await fetch("http://localhost:8081/ws", {
+          method: "POST",
+          headers: { "Content-Type": "text/xml;charset=UTF-8" },
+          body: validateRequest,
+        });
+
+        const text = await response.text();
+        const parser = new DOMParser();
+        const xml = parser.parseFromString(text, "application/xml");
+
+        const valid = xml.getElementsByTagName("ns2:valid")[0]?.textContent;
+        const rol = xml.getElementsByTagName("ns2:rol")[0]?.textContent;
+
+        if (valid === "true") {
+          localStorage.setItem("rol", rol);
+
+          // ✅ Redirección según el rol
+          if (rol === "ROLE_USER") {
+            window.location.href = "cliente.html";
+          } else if (rol === "ROLE_AGENT" || rol === "ROLE_ADMIN") {
+            window.location.href = "agente.html";
+          } else {
+            alert("Rol desconocido: " + rol);
+          }
+        } else {
+          alert("Token inválido o expirado");
+        }
+      }
+    </script>
+  </body>
+</html>

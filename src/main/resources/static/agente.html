@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Chat Soporte - Agente</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+  </head>
+  <body>
+    <h2>Chat Soporte - Agente</h2>
+
+    <div id="status">Conectando...</div>
+
+    <div id="chat" style="display: none">
+      <label>Cliente:</label>
+      <select id="clientes"></select>
+
+      <br /><br />
+      <label>Mensaje:</label>
+      <input type="text" id="mensaje" placeholder="Escribe tu mensaje" />
+      <button onclick="enviarMensaje()">Enviar</button>
+
+      <h3>Conversaciones:</h3>
+      <div
+        id="mensajes"
+        style="
+          border: 1px solid #ccc;
+          padding: 10px;
+          width: 400px;
+          height: 200px;
+          overflow-y: auto;
+        "
+      ></div>
+    </div>
+
+    <script>
+      let stompClient = null;
+      const clientesActivos = new Set();
+
+      window.onload = function () {
+        const token = localStorage.getItem("token");
+        if (!token) {
+          alert("No se encontró token. Inicia sesión nuevamente.");
+          window.location.href = "index.html";
+          return;
+        }
+        conectar(token);
+      };
+
+      function conectar(token) {
+        const socket = new SockJS(
+          "http://localhost:8084/ws-chat?token=" + token
+        );
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect(
+          {},
+          (frame) => {
+            document.getElementById("status").innerText = "✅ Agente conectado";
+            document.getElementById("chat").style.display = "block";
+            console.log("Conectado como agente");
+
+            // Recibe mensajes de todos los clientes
+            stompClient.subscribe("/topic/soporte", (msg) => {
+              const mensaje = JSON.parse(msg.body);
+              mostrarMensaje(mensaje.remitente, mensaje.contenido);
+
+              if (!clientesActivos.has(mensaje.remitente)) {
+                clientesActivos.add(mensaje.remitente);
+                actualizarListaClientes();
+              }
+            });
+          },
+          (error) => {
+            document.getElementById("status").innerText =
+              "❌ Error al conectar";
+            console.error(error);
+          }
+        );
+      }
+
+      function enviarMensaje() {
+        const cliente = document.getElementById("clientes").value;
+        const mensaje = document.getElementById("mensaje").value.trim();
+
+        if (!cliente) {
+          alert("Selecciona un cliente antes de enviar.");
+          return;
+        }
+
+        if (mensaje === "") return;
+
+        stompClient.send(
+          "/app/agente",
+          {},
+          JSON.stringify({ destinatario: cliente, contenido: mensaje })
+        );
+
+        mostrarMensaje("Tú → " + cliente, mensaje);
+        document.getElementById("mensaje").value = "";
+      }
+
+      function mostrarMensaje(remitente, contenido) {
+        const div = document.getElementById("mensajes");
+        div.innerHTML += `<b>${remitente}:</b> ${contenido}<br>`;
+        div.scrollTop = div.scrollHeight;
+      }
+
+      function actualizarListaClientes() {
+        const select = document.getElementById("clientes");
+        select.innerHTML = "";
+        clientesActivos.forEach((cliente) => {
+          const option = document.createElement("option");
+          option.value = cliente;
+          option.textContent = cliente;
+          select.appendChild(option);
+        });
+      }
+    </script>
+  </body>
+</html>
